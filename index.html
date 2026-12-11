@@ -4,6 +4,7 @@
 <title>Iso Sketch</title>
 <meta name="claude:search" content="A touch drawing tool for sketching as-built piping isometrics on site, with pipes on an isometric grid, valves, fittings, symbols, tags and dimensions. Keeps several sketches, with full undo and redo, a backup file, and PDF export with a title block.">
 <style>
+[hidden]{display:none!important}
 :root{--bg:#f2f5f7;--fg:#14233a;--grid:#bcc7d2;--ac:#0b6bcb;--pn:#fff;--bd:#cbd5df;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1722;--fg:#e6edf5;--grid:#2a3646;--ac:#5aa9ff;--pn:#172232;--bd:#2c3a4d;--on:#0f1722;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#0f1722;--fg:#e6edf5;--grid:#2a3646;--ac:#5aa9ff;--pn:#172232;--bd:#2c3a4d;--on:#0f1722;color-scheme:dark}
@@ -22,7 +23,15 @@ button,select,input{font:inherit;color:var(--fg);background:var(--bg);border:1px
 button.on{background:var(--ac);color:var(--on);border-color:var(--ac)}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
 .sp{flex:1}
-#hint{flex:1 1 100%;font-size:13px;opacity:.8}
+#hint{font-size:13px;opacity:.8;padding:0 8px 6px;background:var(--pn);cursor:pointer}
+#hint.min{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button,select,input{touch-action:manipulation}
+@media(max-width:900px){.bot{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}.bot>*{flex:none}}
+@media(max-width:560px){.r1,.g{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.r1::-webkit-scrollbar,.g::-webkit-scrollbar{display:none}.r1{gap:2px}.top .grp{padding:8px 5px}.top #undo,.top #redo,.top #pdf{min-width:0;padding:8px 6px}.top .grp{font-size:14px}.top{gap:4px;padding:6px}#undo,#redo,.grp[data-g=dim]{font-size:0}#undo::before{content:'\21B6';font-size:22px}#redo::before{content:'\21B7';font-size:22px}.grp[data-g=dim]::before{content:'Dims';font-size:14px}}
+@media(max-height:500px) and (orientation:landscape){body{display:grid;grid-template-columns:230px 1fr;grid-template-rows:1fr auto auto}
+ .top{grid-row:1/4;grid-column:1;overflow-y:auto;border-bottom:0;border-right:1px solid var(--bd);justify-content:flex-start}
+ .r1,.g{flex-wrap:wrap}.top button,.top select{min-height:40px;padding:6px 8px}#undo,#redo,#pdf{min-width:0}.r1 .sp{display:none}
+ #wrap{grid-column:2;grid-row:1}.bot{grid-column:2;grid-row:2;padding:4px 8px}#hint{grid-column:2;grid-row:3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bot button,.bot select,.bot input{min-height:36px;padding:4px 8px}}
 #in{flex:1;min-width:120px}
 #kind,#conn,#st,#stem,#wtype,#act,#fit,#fo,#sym,#plane,#ang,#apply,#flip,#in{display:none}
 #wrap{flex:1;min-height:0;position:relative}
@@ -110,6 +119,7 @@ function updFiles(){const s=idx.find(s=>s.id===skId);$('files').textContent='Fil
 openSk(skId);
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
 const STANDALONE=!window.claude;
+{const h=$('hint'),b=document.querySelector('.bar.bot');if(h&&b&&h.parentNode===b)b.after(h);try{if(localStorage.getItem('isoHint')==='min')h.classList.add('min')}catch(e){}h.title='Tap to show or hide the full help';h.addEventListener('click',()=>{h.classList.toggle('min');try{localStorage.setItem('isoHint',h.classList.contains('min')?'min':'full')}catch(e){}})}
 try{window.claude&&claude.use('downloads').then(d=>{DL=d}).catch(()=>{})}catch(e){}
 if(STANDALONE){DL={save:async({filename,data})=>{const b=data instanceof Blob?data:new Blob([data]),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}};
  if(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1'){const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.appendChild(l);const ic=document.createElement('link');ic.rel='apple-touch-icon';ic.href='icon-192.png';document.head.appendChild(ic);if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}}
