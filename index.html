@@ -100,6 +100,11 @@ const AX={x:[C,.5],y:[-C,.5],z:[0,-1]},PL={h:['x','y'],r:['x','z'],l:['y','z']},
 const HINT={pipe:'Drag on the grid to draw a pipe. It snaps to the three iso axes.',pipe45:'Pick a plane and an angle, then drag. The angle is marked on the drawing.',valve:'Pick type and connection, then press near a pipe. A ring shows where it snaps; release to place.',fit:'Reducer: type the size (e.g. 2x4), then tap on a pipe. Use Flip direction to reverse it. Elbows and tees are automatic.',sym:'Pick a symbol, then press near a pipe and release. Flip direction turns it around. EL: type the elevation in m (100.5 or BOP 100.5). Slope: type 100 for 1:100. Olets and supports: pick the branch or support side; a new pipe can start from the olet outlet.',instr:'Type the instrument tag (e.g. PT-101), then tap near a pipe.',tag:'Type your tag, then tap where it goes.',dim:'Type the length, press near a weld (a ring shows the snap), release; do it twice, then tap where the line goes.',edit:'Tap a tag, valve or dimension, change it above, then tap Apply.',move:'Drag a dimension line to move it. It snaps in line with other parallel dimensions.',mtxt:'Press on any text and drag it. Tap a text without dragging to put it back in its automatic place. Tip: in any tool, press and hold a text (also W1, W2…) to move it.',erase:'Tap an item to delete it.',weld:'Pick the type in the list below, then tap a weld on an elbow or tee to change only that weld. The Joint menu above only sets the type of new welds.',pan:'Drag with one finger to move the drawing.'};
 let zm=1,W,H,dpr,ox=0,oy=0,tool='pipe',items=[],cur=null,armed=false,sel=null,dp=[],placed=[],down=null,mv=null,hv=null,flipNew=false,mt=null;const vals={};
 let jt={},wn={},skId,idx=[],meta={},hist=[],fut=[],lastJ='[]',DL=null;
+window.addEventListener('error',e=>{try{say('App error: '+(e.message||'unknown')+'. Please send a screenshot.')}catch(_){}});
+// shared constants: declared before the first openSk() call at start-up
+const NV={ur:[C,-.5],dr:[C,.5],dl:[-C,.5],ul:[-C,-.5]},NCY=['ur','dr','dl','ul'];
+const OLET=['wold','nipo','flgo','sock','thrd'],SUP=['rest','guide','anchor'];
+let SEGS=[],lpT=null,lpS=null;
 function ld(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
 function st(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
 function today(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -178,7 +183,6 @@ else{c.beginPath();if(a==='motor')c.arc(0,-8,8,0,7);else c.rect(-7,-14,14,14);c.
 c.restore()}
 if(nc){let g=it.a;if(g>Math.PI/2)g-=Math.PI;if(g<=-Math.PI/2)g+=Math.PI;const o=it.ac?36:20;lbl(c,'NC',it.x+Math.sin(g)*o,it.y-Math.cos(g)*o,g,col.fg,bg,10,{wn:1})}
 if(it.s){const T=tagAt(it,36);lbl(c,it.s,T.x,T.y,T.g,col.ac,bg,12,it,{x:it.x,y:it.y,r:11})}}
-const NV={ur:[C,-.5],dr:[C,.5],dl:[-C,.5],ul:[-C,-.5]},NCY=['ur','dr','dl','ul'];
 function sdv(d){const i=Math.max(0,NCY.indexOf(meta.north||'ur')),dir=k=>NV[NCY[(i+k)%4]];return d==='u'?[0,-1]:d==='d'?[0,1]:d==='n'?dir(0):d==='e'?dir(1):d==='s'?dir(2):d==='w'?dir(3):null}
 function northArrow(c,x,y,sc,fg,bg){const v=NV[meta.north||'ur']||NV.ur;c.save();c.translate(x,y);c.scale(sc,sc);c.strokeStyle=fg;c.fillStyle=fg;c.lineWidth=2;c.beginPath();c.moveTo(-v[0]*16,-v[1]*16);c.lineTo(v[0]*10,v[1]*10);c.stroke();c.beginPath();c.moveTo(v[0]*20,v[1]*20);c.lineTo(v[0]*8-v[1]*6,v[1]*8+v[0]*6);c.lineTo(v[0]*8+v[1]*6,v[1]*8-v[0]*6);c.closePath();c.fill();c.font='bold 14px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('N',v[0]*32,v[1]*32);c.restore()}
 function fmtEl(v){const m=/^\s*(BOP|TOP)?\s*(EL)?\s*([+-]?\d+(?:[.,]\d+)?)\s*$/i.exec(v||'');if(!m)return v;const n=parseFloat(m[3].replace(',','.'));return(m[1]?m[1].toUpperCase()+' ':'')+'EL '+(n>=0?'+':'')+n.toFixed(3)}
@@ -187,7 +191,6 @@ function drawAngle(c,it,col,bg){const body=it.nc?col.fg:bg,cn=it.n||'bw';c.save(
 [it.a,it.a2].forEach(a=>{c.save();c.translate(it.x,it.y);c.rotate(a);c.fillStyle=body;c.beginPath();c.moveTo(0,0);c.lineTo(11,-6.5);c.lineTo(11,6.5);c.closePath();c.fill();c.stroke();c.fillStyle=col.fg;const x=11;if(cn==='bw'){c.beginPath();c.arc(x,0,3.2,0,7);c.fill()}else if(cn==='sw'){c.beginPath();c.moveTo(x+5,-5);c.lineTo(x,-5);c.lineTo(x,5);c.lineTo(x+5,5);c.stroke()}else if(cn==='th'){c.beginPath();c.moveTo(x,-6);c.lineTo(x,6);c.stroke()}else{c.lineWidth=2.5;c.beginPath();c.moveTo(x,-8);c.lineTo(x,8);c.moveTo(x+3,-8);c.lineTo(x+3,8);c.stroke();c.lineWidth=2}c.restore()});
 if(it.k==='psv'){c.save();c.translate(it.x,it.y);c.rotate(it.a+Math.PI);c.lineWidth=1.5;c.beginPath();c.moveTo(3,0);for(let i=1;i<=5;i++)c.lineTo(3+i*3.2,i%2?-4:4);c.lineTo(22,0);c.stroke();c.restore()}
 c.restore();if(it.nc)lbl(c,'NC',it.x,it.y-26,0,col.fg,bg,10,{wn:1});if(it.s)lbl(c,it.s,it.x,it.y+32,0,col.ac,bg,12,it,{x:it.x,y:it.y,r:8})}
-const OLET=['wold','nipo','flgo','sock','thrd'],SUP=['rest','guide','anchor'];
 function odv(it){const u=[Math.cos(it.a),Math.sin(it.a)],ok=k=>{const v=sdv(k);return v&&Math.abs(v[0]*u[1]-v[1]*u[0])/Math.hypot(v[0],v[1])>.3},vert=Math.abs(u[1])>.9,sup=SUP.includes(it.k);let k=it.od;if(!k||!ok(k))k=sup?(vert?'s':'d'):vert?'n':(it.t==='v'&&it.ac&&(!it.sd||it.sd==='u')?'d':'u');if(!ok(k))k=sup?'s':'n';const v=sdv(k),L=Math.hypot(v[0],v[1]);return{x:v[0]/L,y:v[1]/L}}
 function hasTip(it){return(it.t==='s'&&OLET.includes(it.k))||(it.t==='v'&&it.k==='3way'&&it.a2===undefined)}
 function tipOf(it){if(!hasTip(it))return null;const v=odv(it),L=it.t==='v'?10:it.k==='sock'?21:it.k==='thrd'?19:18;return{x:it.x+v.x*L,y:it.y+v.y*L,dx:v.x,dy:v.y}}
@@ -197,7 +200,6 @@ function tagAt(it,d){if(SUP.includes(it.k)||(it.t==='s'&&OLET.includes(it.k))||(
 function tg(a){let g=a;if(g>Math.PI/2)g-=Math.PI;if(g<=-Math.PI/2)g+=Math.PI;return g}
 function setLo(o,lo){if(o.wk!==undefined){const m=wn['@']=wn['@']||{};if(lo)m[o.wk]=lo;else delete m[o.wk]}if(lo)o.lo=lo;else delete o.lo}
 function lblAt(p,R){let b=null,bd=R;placed.forEach(r=>{if(!r.lb||!r.o||r.o.wn)return;const d=Math.max(Math.abs(p.x-r.x)-r.w,Math.abs(p.y-r.y)-r.h);if(d<bd){bd=d;b=r}});return b}
-let SEGS=[],lpT=null,lpS=null;
 const DEF={slope:'SLOPE',cont:'CONT. ON ISO',noz:'NOZZLE',spade:'SP',spec:'SB',hammer:'HB',ro:'RO',fw:'FW',sg:'SG',ffw:'FFW',vent:'V',drain:'D',pg:'PI',tw:'TW',rest:'PS',guide:'PS',anchor:'PS'};
 function drawSym(c,it,col,bg){const k=it.k,ov=(OLET.includes(k)||SUP.includes(k))?odv(it):null;c.save();c.translate(it.x,it.y);if(!SUP.includes(k))c.rotate(ov?Math.atan2(ov.x,-ov.y):it.a+(it.fl?Math.PI:0));c.strokeStyle=col.fg;c.fillStyle=col.fg;c.lineWidth=2;
 const L=(a,b,d,e,w)=>{c.lineWidth=w||2;c.beginPath();c.moveTo(a,b);c.lineTo(d,e);c.stroke()},P=(x,y,r)=>{c.beginPath();c.arc(x,y,r,0,7);c.fill()},O=(x,y,r)=>{c.fillStyle=bg;c.beginPath();c.arc(x,y,r,0,7);c.fill();c.stroke();c.fillStyle=col.fg};
