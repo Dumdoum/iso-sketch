@@ -1,0 +1,178 @@
+// Iso Sketch: automatic test of every tool, run before each publish.
+// Usage: node tests/run-all.js [path/to/index.html]
+// Needs playwright-core and a Chromium. Set PW_CORE and CHROME if they are not in the default places.
+// Exit code 0 = all checks passed.
+const http = require('http'), fs = require('fs'), path = require('path');
+const pw = require(process.env.PW_CORE || 'playwright-core');
+const FILE = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.html'));
+const ROOT = path.dirname(FILE);
+const results = [];
+const ok = (name, cond, info) => { results.push({ name, pass: !!cond, info }); };
+
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(req.url.split('?')[0]);
+  if (p === '/' || p === '') p = '/' + path.basename(FILE);
+  const f = path.join(ROOT, p);
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+  const types = { '.html': 'text/html', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+  res.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+});
+
+(async () => {
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const url = 'http://127.0.0.1:' + server.address().port + '/';
+  const browser = await pw.chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  const errs = [];
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    await page.goto(url);
+    await page.waitForFunction(() => typeof items !== 'undefined' && typeof tap === 'function');
+    await page.evaluate(() => { localStorage.clear(); });
+    await page.reload();
+    await page.waitForTimeout(300);
+
+    // helpers: iso grid point (i along x axis, j along y axis, k up) -> screen position, real mouse actions
+    const scr = (q) => page.evaluate(q => { const r = cv.getBoundingClientRect(); return { x: r.left + q.x * zm + ox, y: r.top + q.y * zm + oy }; }, q);
+    const iso = (i, j, k = 0) => page.evaluate(([i, j, k]) => ({ x: (i - j) * C * S, y: (i + j) * .5 * S - k * S }), [i, j, k]);
+    const tool = async (g, t) => { await page.click(`.grp[data-g=${g}]`); await page.click(`[data-t=${t}]`); };
+    const tapAt = async (q) => { const s = await scr(q); await page.mouse.click(s.x, s.y); await page.waitForTimeout(30); };
+    const drag = async (a, b, hold = 0) => { const s = await scr(a), e = await scr(b); await page.mouse.move(s.x, s.y); await page.mouse.down(); if (hold) await page.waitForTimeout(hold); await page.mouse.move((s.x + e.x) / 2, (s.y + e.y) / 2, { steps: 4 }); await page.mouse.move(e.x, e.y, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(30); };
+    const mid = (a, b, t = .5) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    const count = (t, k) => page.evaluate(([t, k]) => items.filter(i => i.t === t && (!k || i.k === k)).length, [t, k]);
+    const setIn = (v) => page.fill('#in', v);
+
+    // 1. Pipes by drag: an L with a riser and a branch (makes elbows and a tee)
+    await tool('draw', 'pipe');
+    const A = await iso(0, 0), B = await iso(10, 0), Cc = await iso(10, 8), D = await iso(10, 8, 6), T = await iso(3, 0), T2 = await iso(3, -6);
+    await drag(A, B); await drag(B, Cc); await drag(Cc, D); await drag(T, T2);
+    ok('Pipe: 4 pipes drawn by dragging', await count('p') === 4);
+    const ct = await page.evaluate(() => [corners().length, tees().length]);
+    ok('Automatic elbows and tee', ct[0] >= 2 && ct[1] === 1, ct);
+
+    // 2. Angled pipe
+    await tool('draw', 'pipe45');
+    await drag(await iso(0, 4), await iso(4, 4));
+    ok('Angled pipe', await page.evaluate(() => items.some(i => i.t === 'p' && i.c)));
+
+    // 3. Every valve kind
+    await tool('sym', 'valve');
+    const kinds = await page.evaluate(() => [...$('kind').options].map(o => o.value).filter(k => k !== 'psv' && k !== 'angle'));
+    const v0 = await count('v');
+    for (let n = 0; n < kinds.length; n++) {
+      await page.selectOption('#kind', kinds[n]);
+      await tapAt(mid(A, B, .08 + n * .055));
+    }
+    ok('Valves: every kind placed (' + kinds.length + ')', await count('v') - v0 === kinds.length);
+    ok('Valve tags numbered automatically', await page.evaluate(() => items.filter(i => i.t === 'v' && /^V-\d+/.test(i.s)).length) >= kinds.length);
+    await page.selectOption('#kind', 'psv'); await tapAt(B);
+    ok('Angle valve / PSV on a corner', await page.evaluate(() => items.some(i => i.t === 'v' && i.a2 !== undefined)));
+
+    // 4. Every symbol
+    await tool('sym', 'sym');
+    const syms = await page.evaluate(() => [...$('sym').options].map(o => o.value));
+    const s0 = await count('s');
+    for (let n = 0; n < syms.length; n++) {
+      await page.selectOption('#sym', syms[n]);
+      await setIn(syms[n] === 'el' ? '100.5' : '');
+      await tapAt(mid(Cc, D, .05 + .9 * n / syms.length));
+    }
+    ok('Symbols: every symbol placed (' + syms.length + ')', await count('s') - s0 === syms.length);
+    ok('EL formatted as EL +100.500', await page.evaluate(() => items.some(i => i.k === 'el' && i.s === 'EL +100.500')));
+
+    // 5. Branch from a weldolet outlet
+    await page.selectOption('#sym', 'wold'); await setIn('');
+    await tapAt(mid(T, T2, .5));
+    const tip = await page.evaluate(() => { const t = tipOf(items[items.length - 1]); return { x: t.x, y: t.y }; });
+    await tool('draw', 'pipe');
+    const np = await count('p');
+    await drag(tip, { x: tip.x, y: tip.y - 3 * 24 });
+    ok('Pipe starts on the weldolet outlet', await page.evaluate(([t, n]) => items.filter(i => i.t === 'p').length === n + 1 && items.some(i => i.t === 'p' && Math.hypot(i.a.x - t.x, i.a.y - t.y) < .5), [tip, np]));
+
+    // 6. Fittings
+    await tool('sym', 'fit');
+    await page.selectOption('#fit', 'red'); await setIn('2x4'); await tapAt(mid(B, Cc, .3));
+    await page.selectOption('#fit', 'ecc'); await setIn('3x4'); await tapAt(mid(B, Cc, .6));
+    await page.selectOption('#fit', 'rtee'); await setIn('4x2'); await tapAt(T);
+    ok('Fittings: reducer, eccentric reducer, reducing tee', await count('f', 'red') === 1 && await count('f', 'ecc') === 1 && await count('f', 'rtee') === 1);
+
+    // 7. Instrument, tag, dimension
+    await tool('sym', 'instr'); await setIn('PT-101'); await tapAt(mid(B, Cc, .85));
+    ok('Instrument', await count('i') === 1);
+    await tool('dim', 'tag'); await setIn('LINE 4"-P-001'); await tapAt({ x: A.x - 40, y: A.y - 60 });
+    ok('Free tag', await count('g') === 1);
+    await tool('dim', 'dim'); await setIn('1250');
+    const w = await page.evaluate(() => wpts().slice(0, 2));
+    await tapAt(A); await tapAt(B); await tapAt({ x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 + 40 });
+    ok('Dimension', await count('d') === 1);
+
+    // 8. Weld numbers and weld type
+    await tool('dim', 'tag');
+    await page.click('#wnb');
+    const nW = await page.evaluate(() => weldList().length);
+    ok('Weld numbers shown', await page.evaluate(() => WN && placed.some(r => r.o && r.o.wk !== undefined)), nW + ' welds');
+    await tool('draw', 'weld');
+    await page.selectOption('#wtype', 'sw');
+    const wd = await page.evaluate(() => corners()[0].w[0]);
+    await tapAt(wd);
+    ok('Weld type changes one weld', await page.evaluate(k => jt[k] === 'sw', wd.k));
+
+    // 9. Move text: press and hold in any tool, then undo
+    await tool('draw', 'pipe');
+    const lb = await page.evaluate(() => { const r = placed.find(r => r.lb && r.o && r.o.t === 'v'); return { x: r.x, y: r.y }; });
+    const nPipes = await count('p');
+    await drag(lb, { x: lb.x + 40, y: lb.y }, 550);
+    ok('Hold and drag moves a text (no pipe drawn)', await page.evaluate(n => items.filter(i => i.t === 'p').length === n && items.some(i => i.t === 'v' && i.lo), nPipes));
+    await page.click('#undo');
+    ok('Undo puts the text back', await page.evaluate(() => !items.some(i => i.t === 'v' && i.lo)));
+
+    // 10. Edit a valve tag
+    await tool('draw', 'edit');
+    const vv = await page.evaluate(() => { const v = items.find(i => i.t === 'v' && i.a2 === undefined); return { x: v.x, y: v.y }; });
+    await tapAt(vv); await setIn('XV-900'); await page.click('#apply');
+    ok('Edit changes a valve tag', await page.evaluate(() => items.some(i => i.s === 'XV-900')));
+
+    // 11. Erase with attached items, undo, redo
+    await tool('draw', 'erase');
+    const before = await page.evaluate(() => items.length);
+    await tapAt(mid(T, T2, .8));
+    const after = await page.evaluate(() => items.length);
+    ok('Erase a pipe with its attached items', after < before - 1, before + ' -> ' + after + ' ' + await page.evaluate(()=>JSON.stringify(JSON.parse(hist[hist.length-1])[0].filter(a=>!items.some(b=>JSON.stringify(b)===JSON.stringify(a))).map(i=>i.t+(i.k||'')))));
+    await page.click('#undo');
+    ok('Undo brings them back', await page.evaluate(n => items.length === n, before));
+    await page.click('#redo');
+    ok('Redo erases again', await page.evaluate(n => items.length === n, after));
+    await page.click('#undo');
+
+    // 12. Saved data: version number, survives a reload
+    const dv = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('isoS:' + skId)); return [d.dv, DATA_V, d.items.length, items.length]; });
+    ok('Saved data has the version number', dv[0] === dv[1], dv);
+    await page.reload(); await page.waitForTimeout(400);
+    ok('Drawing is still there after reload', await page.evaluate(n => items.length === n, dv[3]));
+
+    // 13. PDF, image, backup (downloads)
+    const dl = async (fn) => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.evaluate(fn)]); const p = await d.path(); return { name: d.suggestedFilename(), head: fs.readFileSync(p).slice(0, 8).toString('latin1'), size: fs.statSync(p).size }; };
+    const pdf = await dl(() => exportPdf());
+    ok('PDF export', pdf.head.startsWith('%PDF') && pdf.size > 20000, pdf.name + ' ' + pdf.size + ' bytes');
+    const img = await dl(() => $('save').click());
+    ok('Save image (PNG)', img.head.slice(1, 4) === 'PNG', img.name);
+    const bk = await dl(() => $('bexp').click());
+    ok('Backup file (.json)', bk.name.endsWith('.json'), bk.name);
+
+    // 14. Phone layout: nothing off screen, groups collapse
+    await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(200);
+    const lay = await page.evaluate(() => ({ top: document.querySelector('.top').getBoundingClientRect().height, docW: document.documentElement.scrollWidth, groups: [...document.querySelectorAll('.g')].filter(g => getComputedStyle(g).display !== 'none').length, wrap: $('wrap').getBoundingClientRect().height }));
+    ok('Phone: one tool group shown, no sideways scroll, drawing area > 450 px', lay.groups === 1 && lay.docW <= 390 && lay.wrap > 450, lay);
+  } catch (e) {
+    ok('Test run finished without crashing', false, String(e && e.stack || e));
+  } finally {
+    ok('No JavaScript errors in the page', errs.length === 0, errs.slice(0, 5));
+    await browser.close(); server.close();
+  }
+  let fail = 0;
+  for (const r of results) { if (!r.pass) fail++; console.log((r.pass ? 'PASS ' : 'FAIL ') + r.name + (r.info !== undefined && !r.pass ? '  ' + JSON.stringify(r.info) : '')); }
+  console.log(`\n${results.length - fail} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();
