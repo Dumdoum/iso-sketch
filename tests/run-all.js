@@ -164,6 +164,22 @@ const server = http.createServer((req, res) => {
     ok('Select: double-tap puts a moved text back', moved && await page.evaluate(() => !items.find(i => i.s === 'XV-900').lo));
     ok('Move text, Move dim and Edit buttons removed', await page.evaluate(() => !document.querySelector('[data-t=mtxt],[data-t=move],[data-t=edit]')));
 
+    // 10b. Step 2: stretch a pipe by its end, the rest follows; dimensions tied to their points
+    await tool('draw', 'select');
+    await tapAt(mid(A, B, .93));
+    const pre = await page.evaluate(([A, B, Cc, D]) => { const P = items.find(i => i.t === 'p' && !i.c && Math.hypot(i.a.x - A.x, i.a.y - A.y) < 1 && Math.hypot(i.b.x - B.x, i.b.y - B.y) < 1); const R = items.find(i => i.t === 'p' && Math.hypot(i.a.x - Cc.x, i.a.y - Cc.y) < 1); const d = items.find(i => i.t === 'd'); const sv = items.find(i => i.t === 's' && onSeg(i, R)); return { sel: sel === P, R: [R.a, R.b], d: [d.a, d.b], sv: { x: sv.x, y: sv.y }, nA: items.filter(i => i.t === 'v' && i.a2 === undefined && onSeg(i, P)).map(v => [v.x, v.y]) }; }, [A, B, Cc, D]);
+    ok('Step 2: tap selects the pipe', pre.sel);
+    const B2 = await iso(12, 0);
+    await drag(B, B2);
+    const post = await page.evaluate(([A, B2, Cc, D]) => { const P = items.find(i => i.t === 'p' && Math.hypot(i.a.x - A.x, i.a.y - A.y) < 1 && !i.c && Math.abs((i.b.y - i.a.y) / (i.b.x - i.a.x) - .5774) < .01); const R = items.find(i => i.t === 'p' && i.a.x === i.b.x && Math.abs(i.b.y - i.a.y) > 100); const d = items.find(i => i.t === 'd'); return { b: P && P.b, R: R && [R.a, R.b], d: [d.a, d.b], vs: items.filter(i => i.t === 'v' && i.a2 === undefined && P && onSeg(i, P)).map(v => [v.x, v.y]) }; }, [A, B2, Cc, D]);
+    const dx = B2.x - B.x, dy = B2.y - B.y;
+    ok('Step 2: pipe end stretched by 2 grid steps', post.b && Math.hypot(post.b.x - B2.x, post.b.y - B2.y) < 1, post.b);
+    ok('Step 2: connected pipes follow', post.R && Math.hypot(post.R[0].x - pre.R[0].x - dx, post.R[0].y - pre.R[0].y - dy) < 1, post.R);
+    ok('Step 2: items on the stretched pipe stay in place', JSON.stringify(post.vs.sort()) === JSON.stringify(pre.nA.sort()));
+    ok('Step 2: dimension end tied to the moved end follows', Math.hypot(post.d[1].x - pre.d[1].x - dx, post.d[1].y - pre.d[1].y - dy) < 1 || Math.hypot(post.d[0].x - pre.d[0].x - dx, post.d[0].y - pre.d[0].y - dy) < 1, post.d);
+    await page.click('#undo');
+    ok('Step 2: undo restores the pipe length', await page.evaluate(B => items.some(i => i.t === 'p' && Math.hypot(i.b.x - B.x, i.b.y - B.y) < 1), B));
+
     // 11. Erase with attached items, undo, redo
     await tool('draw', 'erase');
     const before = await page.evaluate(() => items.length);
