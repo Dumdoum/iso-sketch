@@ -220,6 +220,17 @@ const server = http.createServer((req, res) => {
     await page.reload(); await page.waitForTimeout(400);
     ok('Drawing is still there after reload', await page.evaluate(n => items.length === n, dv[3]));
 
+    // Step 6: full title block (project, unit, P&ID, pressures, insulation, paint, checked by, revisions)
+    await page.click('.grp[data-g=file]'); await page.click('#files'); await page.waitForTimeout(100);
+    for (const [id, v] of [['m_proj', 'NEW BOILER HOUSE'], ['m_unit', 'U-200'], ['m_pid', 'P&ID-200-001'], ['m_line', '4"-P-2001-A1'], ['m_dp', '16 barg'], ['m_tp', '24 barg'], ['m_ins', '50 mm HC'], ['m_paint', 'A2'], ['m_by', 'DM'], ['m_chk', 'MK']]) await page.fill('#' + id, v);
+    await page.click('#radd'); await page.click('#radd');
+    await page.fill('#revs .rv:nth-child(2) .rx', 'Field changes');
+    const mt = await page.evaluate(() => ({ m: meta, saved: JSON.parse(localStorage.getItem('isoS:' + skId)).m }));
+    ok('Step 6: title block fields saved', mt.saved.proj === 'NEW BOILER HOUSE' && mt.saved.chk === 'MK' && mt.saved.dp === '16 barg' && mt.saved.ins === '50 mm HC', mt.saved);
+    ok('Step 6: revision history (2 revisions, current rev follows)', mt.saved.revs && mt.saved.revs.length === 2 && mt.saved.revs[1].desc === 'Field changes' && mt.saved.rev === mt.saved.revs[1].rev, mt.saved.revs);
+    await page.click('#fcl');
+    fs.writeFileSync(path.join(require('os').tmpdir(), 'iso-page1.png'), Buffer.from((await page.evaluate(() => renderPage(skData(idx.find(s => s.id === skId)), 'Sketch 1', 1, 2).toDataURL('image/png'))).split(',')[1], 'base64'));
+
     // 13. PDF, image, backup (downloads)
     const dl = async (fn) => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.evaluate(fn)]); const p = await d.path(); return { name: d.suggestedFilename(), head: fs.readFileSync(p).slice(0, 8).toString('latin1'), size: fs.statSync(p).size }; };
     const pdf = await dl(() => exportPdf());
