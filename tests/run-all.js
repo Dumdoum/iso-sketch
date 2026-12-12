@@ -195,6 +195,24 @@ const server = http.createServer((req, res) => {
     ok('Redo erases again', await page.evaluate(n => items.length === n, after));
     await page.click('#undo');
 
+    // Step 4: no text on top of another text (alert dot when it cannot be avoided)
+    const ov = await page.evaluate(() => { draw(); const L = placed.filter(r => r.lb); let pairs = 0, unflagged = 0; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (Math.abs(a.x - b.x) < a.w + b.w - .5 && Math.abs(a.y - b.y) < a.h + b.h - .5) { pairs++; if (!WARN.some(q => [a, b].some(r => Math.abs(q.x - (r.x + r.w)) < 1 && Math.abs(q.y - (r.y - r.h)) < 1))) unflagged++; } } return { labels: L.length, pairs, unflagged, warn: WARN.length }; });
+    ok('Step 4: texts never overlap without an alert dot', ov.unflagged === 0, ov);
+    console.log('  info: labels ' + ov.labels + ', overlapping pairs ' + ov.pairs + ', alert dots ' + ov.warn);
+
+    {
+      // a realistic crowded line in a new sketch: 6 valves with tags, supports, olet, reducer, dims, weld numbers
+      const r = await page.evaluate(() => { const keep = JSON.stringify(items); items = []; const X = [C * S, .5 * S], P = (i, j, k) => ({ x: (i - j) * C * S, y: (i + j) * .5 * S - k * S }), a = Math.atan2(X[1], X[0]);
+        items.push({ t: 'p', a: P(0, 0, 0), b: P(12, 0, 0) }, { t: 'p', a: P(12, 0, 0), b: P(12, 0, 5) }, { t: 'p', a: P(12, 0, 5), b: P(12, 8, 5) }, { t: 'p', a: P(6, 0, 0), b: P(6, 5, 0) });
+        [1.5, 3, 4.2, 8, 9.5, 11].forEach((i, n) => items.push({ t: 'v', k: 'gate', n: 'bw', x: P(i, 0, 0).x, y: P(i, 0, 0).y, a, s: 'V-' + (101 + n) }));
+        [2.2, 7].forEach(i => items.push({ t: 's', k: 'rest', x: P(i, 0, 0).x, y: P(i, 0, 0).y, a, s: 'PS-' + i }));
+        items.push({ t: 'f', k: 'red', x: P(12, 4, 5).x, y: P(12, 4, 5).y, a: Math.atan2(.5, -C), s: '4X2', n: 'bw' }, { t: 's', k: 'wold', x: P(12, 6, 5).x, y: P(12, 6, 5).y, a: Math.atan2(.5, -C), s: '1" WOL' }, { t: 'i', x: P(12, 0, 2.5).x, y: P(12, 0, 2.5).y, s: 'PT-101' });
+        items.push({ t: 'd', a: P(0, 0, 0), b: P(6, 0, 0), o: { x: -.5 * 40, y: C * 40 }, s: '1500' }, { t: 'd', a: P(6, 0, 0), b: P(12, 0, 0), o: { x: -.5 * 40, y: C * 40 }, s: '1500' });
+        WN = true; fillWn(); draw(); const L = placed.filter(r => r.lb); let pairs = 0; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const A = L[i], B = L[j]; if (Math.abs(A.x - B.x) < A.w + B.w - .5 && Math.abs(A.y - B.y) < A.h + B.h - .5) pairs++; } const bad=[];for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const A = L[i], B = L[j]; if (Math.abs(A.x - B.x) < A.w + B.w - .5 && Math.abs(A.y - B.y) < A.h + B.h - .5) bad.push([A.o&&(A.o.s||A.o.wk||A.o.t),B.o&&(B.o.s||B.o.wk||B.o.t)]); } const res = { labels: L.length, pairs, warn: WARN.length, bad }; items = JSON.parse(keep); fillWn(); draw(); return res; });
+      ok('Step 4: realistic crowded line has no overlapping texts', r.pairs === 0, r);
+      console.log('  info: crowded line: ' + JSON.stringify(r));
+    }
+
     // 12. Saved data: version number, survives a reload
     const dv = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('isoS:' + skId)); return [d.dv, DATA_V, d.items.length, items.length]; });
     ok('Saved data has the version number', dv[0] === dv[1], dv);
