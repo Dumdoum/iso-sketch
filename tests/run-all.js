@@ -132,6 +132,7 @@ const server = http.createServer((req, res) => {
     await page.click('#undo');
     ok('Undo puts the text back', await page.evaluate(() => !items.some(i => i.t === 'v' && i.lo)));
 
+    await page.evaluate(() => { if (WN) $('wnb').click(); });
     // 10. Select tool: tap selects, options apply at once, flip, duplicate, delete, hold to move, double-tap text
     await tool('draw', 'select');
     const vv = await page.evaluate(() => { const v = items.find(i => i.t === 'v' && i.a2 === undefined && i.k === 'gate'); return { x: v.x, y: v.y }; });
@@ -170,7 +171,7 @@ const server = http.createServer((req, res) => {
 
     // 10b. Step 2: stretch a pipe by its end, the rest follows; dimensions tied to their points
     await tool('draw', 'select');
-    await tapAt(mid(A, B, .93));
+    { const q = await page.evaluate(([A, B]) => { draw(); for (let t = .97; t > .5; t -= .01) { const q = { x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t }; const k = pickAt(q); if (!lblAt(q, 8 / zm) && k && k.t === 'p') return q; } return null; }, [A, B]); await tapAt(q || mid(A, B, .93)); }
     const pre = await page.evaluate(([A, B, Cc, D]) => { const P = items.find(i => i.t === 'p' && !i.c && Math.hypot(i.a.x - A.x, i.a.y - A.y) < 1 && Math.hypot(i.b.x - B.x, i.b.y - B.y) < 1); const R = items.find(i => i.t === 'p' && Math.hypot(i.a.x - Cc.x, i.a.y - Cc.y) < 1); const d = items.find(i => i.t === 'd'); const sv = items.find(i => i.t === 's' && onSeg(i, R)); return { sel: sel === P, R: [R.a, R.b], d: [d.a, d.b], sv: { x: sv.x, y: sv.y }, nA: items.filter(i => i.t === 'v' && i.a2 === undefined && onSeg(i, P)).map(v => [v.x, v.y]) }; }, [A, B, Cc, D]);
     ok('Step 2: tap selects the pipe', pre.sel);
     const B2 = await iso(12, 0);
