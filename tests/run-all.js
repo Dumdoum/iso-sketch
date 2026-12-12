@@ -53,8 +53,11 @@ const server = http.createServer((req, res) => {
     ok('Automatic elbows and tee', ct[0] >= 2 && ct[1] === 1, ct);
 
     // 2. Angled pipe
-    await tool('draw', 'pipe45');
+    await tool('draw', 'pipe');
+    await page.selectOption('#pmode', '45');
+    ok('Step 3: angled pipe is an option of Pipe', await page.evaluate(() => tool === 'pipe45' && $('plane').style.display === 'block' && $('joint').style.display === 'block'));
     await drag(await iso(0, 4), await iso(4, 4));
+    await page.selectOption('#pmode', '0');
     ok('Angled pipe', await page.evaluate(() => items.some(i => i.t === 'p' && i.c)));
 
     // 3. Every valve kind
@@ -206,6 +209,16 @@ const server = http.createServer((req, res) => {
     ok('Save image (PNG)', img.head.slice(1, 4) === 'PNG', img.name);
     const bk = await dl(() => $('bexp').click());
     ok('Backup file (.json)', bk.name.endsWith('.json'), bk.name);
+
+    // Step 3: simpler toolbar
+    ok('Step 3: no Angled pipe, Joint or Clear in the top bar', await page.evaluate(() => !document.querySelector('.top [data-t=pipe45], .top #joint, .top #clear') && !!document.querySelector('#fp #clear')));
+    {
+      const c2 = await browser.newContext({ viewport: { width: 800, height: 1200 }, hasTouch: true, isMobile: true });
+      const p2 = await c2.newPage(); await p2.goto(url); await p2.waitForTimeout(300);
+      ok('Step 3: Pan button hidden on touch screens', await p2.evaluate(() => getComputedStyle(document.querySelector('[data-t=pan]')).display === 'none'));
+      await c2.close();
+    }
+    ok('Step 3: Pan button shown on PC', await page.evaluate(() => getComputedStyle(document.querySelector('[data-t=pan]')).display !== 'none' || document.querySelector('.g[data-g=view]').hidden));
 
     // 14. Phone layout: nothing off screen, groups collapse
     await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(200);
