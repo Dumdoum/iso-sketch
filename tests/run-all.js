@@ -43,6 +43,7 @@ const server = http.createServer((req, res) => {
     const mid = (a, b, t = .5) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
     const count = (t, k) => page.evaluate(([t, k]) => items.filter(i => i.t === t && (!k || i.k === k)).length, [t, k]);
     const setIn = (v) => page.fill('#in', v);
+    const choose = (id, v) => page.evaluate(([id, v]) => { const e = $(id); e.value = v; e.dispatchEvent(new Event('change')); }, [id, v]);
 
     // 1. Pipes by drag: an L with a riser and a branch (makes elbows and a tee)
     await tool('draw', 'pipe');
@@ -65,12 +66,12 @@ const server = http.createServer((req, res) => {
     const kinds = await page.evaluate(() => [...$('kind').options].map(o => o.value).filter(k => k !== 'psv' && k !== 'angle'));
     const v0 = await count('v');
     for (let n = 0; n < kinds.length; n++) {
-      await page.selectOption('#kind', kinds[n]);
+      await choose('kind', kinds[n]);
       await tapAt(mid(A, B, .08 + n * .055));
     }
     ok('Valves: every kind placed (' + kinds.length + ')', await count('v') - v0 === kinds.length);
     ok('Valve tags numbered automatically', await page.evaluate(() => items.filter(i => i.t === 'v' && /^V-\d+/.test(i.s)).length) >= kinds.length);
-    await page.selectOption('#kind', 'psv'); await tapAt(B);
+    await choose('kind', 'psv'); await tapAt(B);
     ok('Angle valve / PSV on a corner', await page.evaluate(() => items.some(i => i.t === 'v' && i.a2 !== undefined)));
 
     // 4. Every symbol
@@ -78,7 +79,7 @@ const server = http.createServer((req, res) => {
     const syms = await page.evaluate(() => [...$('sym').options].map(o => o.value));
     const s0 = await count('s');
     for (let n = 0; n < syms.length; n++) {
-      await page.selectOption('#sym', syms[n]);
+      await choose('sym', syms[n]);
       await setIn(syms[n] === 'el' ? '100.5' : '');
       await tapAt(mid(Cc, D, .05 + .9 * n / syms.length));
     }
@@ -86,7 +87,7 @@ const server = http.createServer((req, res) => {
     ok('EL formatted as EL +100.500', await page.evaluate(() => items.some(i => i.k === 'el' && i.s === 'EL +100.500')));
 
     // 5. Branch from a weldolet outlet
-    await page.selectOption('#sym', 'wold'); await setIn('');
+    await choose('sym', 'wold'); await setIn('');
     await tapAt(mid(T, T2, .5));
     const tip = await page.evaluate(() => { const t = tipOf(items[items.length - 1]); return { x: t.x, y: t.y }; });
     await tool('draw', 'pipe');
@@ -96,9 +97,9 @@ const server = http.createServer((req, res) => {
 
     // 6. Fittings
     await tool('sym', 'fit');
-    await page.selectOption('#fit', 'red'); await setIn('2x4'); await tapAt(mid(B, Cc, .3));
-    await page.selectOption('#fit', 'ecc'); await setIn('3x4'); await tapAt(mid(B, Cc, .6));
-    await page.selectOption('#fit', 'rtee'); await setIn('4x2'); await tapAt(T);
+    await choose('fit', 'red'); await setIn('2x4'); await tapAt(mid(B, Cc, .3));
+    await choose('fit', 'ecc'); await setIn('3x4'); await tapAt(mid(B, Cc, .6));
+    await choose('fit', 'rtee'); await setIn('4x2'); await tapAt(T);
     ok('Fittings: reducer, eccentric reducer, reducing tee', await count('f', 'red') === 1 && await count('f', 'ecc') === 1 && await count('f', 'rtee') === 1);
 
     // 7. Instrument, tag, dimension
@@ -135,10 +136,10 @@ const server = http.createServer((req, res) => {
     await tool('draw', 'select');
     const vv = await page.evaluate(() => { const v = items.find(i => i.t === 'v' && i.a2 === undefined && i.k === 'gate'); return { x: v.x, y: v.y }; });
     await tapAt(vv);
-    ok('Select: tap selects a valve and shows its options', await page.evaluate(() => sel && sel.t === 'v' && $('kind').style.display === 'block' && $('del').style.display === 'block'));
+    ok('Select: tap selects a valve and shows its options', await page.evaluate(() => sel && sel.t === 'v' && $('pick').style.display === 'flex' && $('conn').style.display === 'block' && $('del').style.display === 'block'));
     await setIn('XV-900'); await page.press('#in', 'Enter');
     ok('Select: valve tag changed', await page.evaluate(() => sel && sel.s === 'XV-900'));
-    await page.selectOption('#kind', 'ball');
+    await choose('kind', 'ball');
     ok('Select: valve type changes at once', await page.evaluate(() => sel && sel.k === 'ball'));
     await page.click('#flip');
     ok('Select: Flip', await page.evaluate(() => sel && sel.fl === true));
@@ -227,6 +228,23 @@ const server = http.createServer((req, res) => {
     ok('Save image (PNG)', img.head.slice(1, 4) === 'PNG', img.name);
     const bk = await dl(() => $('bexp').click());
     ok('Backup file (.json)', bk.name.endsWith('.json'), bk.name);
+
+    // Step 5: symbol palette with pictures, Recent row, remembered valve settings
+    await tool('sym', 'valve');
+    await page.click('#pick');
+    const pal = await page.evaluate(() => ({ open: !$('pal').hidden, tiles: document.querySelectorAll('#palb .palg button').length, imgs: [...document.querySelectorAll('#palb img')].filter(i => i.src.startsWith('data:image/png')).length, recent: [...document.querySelectorAll('#palb .pals')].some(h => h.textContent === 'Recent') }));
+    ok('Step 5: valve palette opens with pictures', pal.open && pal.tiles >= 16 && pal.imgs === pal.tiles, pal);
+    ok('Step 5: Recent row shows the last symbols used', pal.recent);
+    await page.click('#palb .palg:last-child button:nth-child(3)');
+    ok('Step 5: tapping a picture picks that valve', await page.evaluate(() => $('pal').hidden && $('kind').value === [...$('kind').options][2].value && $('picktx').textContent.length > 0));
+    await page.selectOption('#conn', 'fl'); await page.selectOption('#act', 'hand');
+    await tool('sym', 'sym'); await page.click('#pick');
+    ok('Step 5: symbol palette has every symbol with a picture', await page.evaluate(() => document.querySelectorAll('#palb .palg button').length >= $('sym').options.length));
+    await page.click('#palx');
+    await page.reload(); await page.waitForTimeout(300);
+    await tool('sym', 'valve');
+    ok('Step 5: last valve settings remembered after reload', await page.evaluate(() => $('conn').value === 'fl' && $('act').value === 'hand' && $('kind').value === [...$('kind').options][2].value));
+    await page.selectOption('#conn', 'bw'); await page.selectOption('#act', '');
 
     // Step 3: simpler toolbar
     ok('Step 3: no Angled pipe, Joint or Clear in the top bar', await page.evaluate(() => !document.querySelector('.top [data-t=pipe45], .top #joint, .top #clear') && !!document.querySelector('#fp #clear')));
