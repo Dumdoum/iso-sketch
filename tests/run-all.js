@@ -105,7 +105,7 @@ const server = http.createServer((req, res) => {
     ok('Free tag', await count('g') === 1);
     await tool('dim', 'dim'); await setIn('1250');
     const w = await page.evaluate(() => wpts().slice(0, 2));
-    await tapAt(A); await tapAt(B); await tapAt({ x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 + 40 });
+    await tapAt(A); await tapAt(B); await tapAt({ x: (A.x + B.x) / 2 - 50, y: (A.y + B.y) / 2 + 100 });
     ok('Dimension', await count('d') === 1);
 
     // 8. Weld numbers and weld type
@@ -128,11 +128,41 @@ const server = http.createServer((req, res) => {
     await page.click('#undo');
     ok('Undo puts the text back', await page.evaluate(() => !items.some(i => i.t === 'v' && i.lo)));
 
-    // 10. Edit a valve tag
-    await tool('draw', 'edit');
-    const vv = await page.evaluate(() => { const v = items.find(i => i.t === 'v' && i.a2 === undefined); return { x: v.x, y: v.y }; });
-    await tapAt(vv); await setIn('XV-900'); await page.click('#apply');
-    ok('Edit changes a valve tag', await page.evaluate(() => items.some(i => i.s === 'XV-900')));
+    // 10. Select tool: tap selects, options apply at once, flip, duplicate, delete, hold to move, double-tap text
+    await tool('draw', 'select');
+    const vv = await page.evaluate(() => { const v = items.find(i => i.t === 'v' && i.a2 === undefined && i.k === 'gate'); return { x: v.x, y: v.y }; });
+    await tapAt(vv);
+    ok('Select: tap selects a valve and shows its options', await page.evaluate(() => sel && sel.t === 'v' && $('kind').style.display === 'block' && $('del').style.display === 'block'));
+    await setIn('XV-900'); await page.press('#in', 'Enter');
+    ok('Select: valve tag changed', await page.evaluate(() => sel && sel.s === 'XV-900'));
+    await page.selectOption('#kind', 'ball');
+    ok('Select: valve type changes at once', await page.evaluate(() => sel && sel.k === 'ball'));
+    await page.click('#flip');
+    ok('Select: Flip', await page.evaluate(() => sel && sel.fl === true));
+    const nv = await count('v');
+    await page.click('#dup');
+    ok('Select: Duplicate', await count('v') === nv + 1);
+    await page.click('#del');
+    ok('Select: Delete', await count('v') === nv);
+    await page.click('#undo'); await page.click('#undo');
+    // hold a valve and slide it along its pipe
+    await tool('draw', 'select');
+    const v2 = await page.evaluate(() => { const v = items.find(i => i.s === 'XV-900'); return { x: v.x, y: v.y, a: v.a }; });
+    await drag(v2, { x: v2.x + 30 * Math.cos(v2.a), y: v2.y + 30 * Math.sin(v2.a) + 3 }, 550);
+    ok('Select: hold and drag slides a valve along its pipe', await page.evaluate(o => { const v = items.find(i => i.s === 'XV-900'); return Math.hypot(v.x - o.x, v.y - o.y) > 20 && items.some(p => p.t === 'p' && dseg(v, p.a, p.b).d < 1); }, v2));
+    // hold a dimension and move it
+    await page.evaluate(() => draw()); await page.waitForTimeout(150);
+    const dd = await page.evaluate(() => { const d = items.find(i => i.t === 'd'); for (let t = .05; t < .95; t += .02) { const p = { x: d.a.x + d.o.x + (d.b.x - d.a.x) * t, y: d.a.y + d.o.y + (d.b.y - d.a.y) * t }; if (!lblAt(p, 10 / zm) && pickAt(p) === d) return { p, o: { ...d.o } }; } return { p: pos(d), o: { ...d.o } }; });
+    await drag(dd.p, { x: dd.p.x, y: dd.p.y + 30 }, 550);
+    ok('Select: hold and drag moves a dimension line', await page.evaluate(o => { const d = items.find(i => i.t === 'd'); return Math.hypot(d.o.x - o.x, d.o.y - o.y) > 5; }, dd.o));
+    // double-tap a moved text puts it back
+    const tl = await page.evaluate(() => { const r = placed.find(r => r.lb && r.o && r.o.s === 'XV-900'); return { x: r.x, y: r.y }; });
+    await drag(tl, { x: tl.x + 40, y: tl.y }, 550);
+    const moved = await page.evaluate(() => !!items.find(i => i.s === 'XV-900').lo);
+    const tl2 = await page.evaluate(() => { const r = placed.find(r => r.lb && r.o && r.o.s === 'XV-900'); return { x: r.x, y: r.y }; });
+    const s2 = await scr(tl2); await page.mouse.click(s2.x, s2.y); await page.waitForTimeout(80); await page.mouse.click(s2.x, s2.y); await page.waitForTimeout(50);
+    ok('Select: double-tap puts a moved text back', moved && await page.evaluate(() => !items.find(i => i.s === 'XV-900').lo));
+    ok('Move text, Move dim and Edit buttons removed', await page.evaluate(() => !document.querySelector('[data-t=mtxt],[data-t=move],[data-t=edit]')));
 
     // 11. Erase with attached items, undo, redo
     await tool('draw', 'erase');
